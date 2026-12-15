@@ -1,0 +1,24 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runtime preferences generated on first launch
+/data/settings.json
+/data/controls.json
+
+# Build output
+/build/
+/dist/
+*.spec
+*.exe

@@ -1,0 +1,320 @@
+import random
+from common import *
+from i18n import LANGS, LANG_NAMES, get_lang
+from inputs import Controls
+from editor import Editor
+from fight import run_match
+
+IMG_EXT = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
+MODES = ["cpu", "training", "1v1", "2v2", "3v3"]
+LEVELS = ["easy", "normal", "hard"]
+OPPONENTS = ["human", "easy", "normal", "hard"]
+PARENT = {"modes": "menu", "select": "modes", "library": "menu", "settings": "menu", "controls": "settings"}
+
+
+class App:
+    def __init__(self):
+        pg.init()
+        self.settings = load_settings()
+        flags = pg.SCALED | pg.RESIZABLE
+        self.screen = pg.display.set_mode((W, H), flags)
+        pg.display.set_caption("Pixel Fighter Studio")
+        if self.settings.get("fullscreen"):
+            self.fullscreen(True)
+        self.ui = UI(self.screen)
+        self.ctl = Controls()
+        self.page, self.mode, self.size, self.opp = "menu", "1v1", 1, "human"
+        self.team = [[0, 0, 0], [0, 0, 0]]
+        self.bg, self.floor, self.lib_page = 0, 620, 0
+        self.bgs, self.bg_cache, self.thumbs = [], {}, {}
+        self.refresh_bgs()
+        self.running = True
+
+    # ------------------------------------------------------------ helpers
+    def fullscreen(self, on):
+        try:
+            if bool(pg.display.get_surface().get_flags() & pg.FULLSCREEN) != on:
+                pg.display.toggle_fullscreen()
+            self.settings["fullscreen"] = on
+        except pg.error:
+            pass
+
+    def toggle_fullscreen(self, *_):
+        self.fullscreen(not self.settings.get("fullscreen"))
+        save_settings(self.settings)
+
+    def go(self, page):
+        self.page = page
+        self.ui.focus = 0
+
+    def back(self):
+        if self.page in PARENT:
+            self.go(PARENT[self.page])
+
+    def refresh_bgs(self):
+        self.bgs = sorted(f for f in os.listdir(BGS) if f.lower().endswith(IMG_EXT))
+
+    def thumb(self, name):
+        if name not in self.thumbs:
+            try:
+                img = pg.image.load(os.path.join(CHARS, name, "idle_0.png")).convert_alpha()
+                box = img.get_bounding_rect()
+                img = img.subsurface(box) if box.w else img
+                s = min(44 / img.get_width(), 44 / img.get_height())
+                self.thumbs[name] = pg.transform.scale(img, (max(1, int(img.get_width() * s)),
+                                                              max(1, int(img.get_height() * s))))
+            except (OSError, pg.error, ValueError):
+                self.thumbs[name] = None
+        return self.thumbs[name]
+
+    def edit(self, folder=None):
+        try:
+            if folder:
+                c = load_char(folder)
+            else:
+                name = ask(simpledialog.askstring, T("dlg.new_title"), T("dlg.name"))
+                if not name:
+                    return
+                if safe(name) in list_chars():
+                    ask(messagebox.showwarning, T("dlg.exists_t"), T("dlg.exists"))
+                    return
+                size = ask(simpledialog.askstring, T("dlg.size_t"), T("dlg.size"), initialvalue="32x48")
+                if not size:
+                    return
+                w, h = map(int, size.lower().split("x"))
+                c = new_char(safe(name), w, h)
+                save_char(c)
+            self.thumbs.pop(c["name"], None)
+            self.ui.focus_visible = False
+            Editor(self.ui, c).run()
+            self.thumbs.pop(c["name"], None)
+            self.ui.focus_visible = True
+        except (ValueError, KeyError, OSError, pg.error, MemoryError) as e:
+            ask(messagebox.showerror, T("dlg.error"), T("dlg.open_fail", e=e))
+
+    def copy(self, folder):
+        n = 2
+        while f"{folder} {n}" in list_chars():
+            n += 1
+        c = load_char(folder)
+        c["name"] = f"{folder} {n}"
+        save_char(c)
+
+    def delete(self, folder):
+        if ask(messagebox.askyesno, T("dlg.del_t"), T("dlg.del", n=folder)):
+            shutil.rmtree(os.path.join(CHARS, folder))
+            self.thumbs.pop(folder, None)
+
+    def add_bg(self):
+        exts = " ".join("*" + e for e in IMG_EXT)
+        path = ask(filedialog.askopenfilename, filetypes=[(T("dlg.images"), exts)])
+        if path:
+            name, ext = os.path.splitext(os.path.basename(path))
+            target, n = os.path.join(BGS, name + ext), 2
+            while os.path.exists(target):
+                target, n = os.path.join(BGS, f"{name}_{n}{ext}"), n + 1
+            shutil.copy(path, target)
+            self.refresh_bgs()
+
+    def background(self):
+        """(surface or None, label). Scaled backgrounds are cached."""
+        if not self.bgs:
+            return None, T("bg.none")
+        name = self.bgs[self.bg % len(self.bgs)]
+        if name not in self.bg_cache:
+            try:
+                img = pg.image.load(os.path.join(BGS, name)).convert()
+                s = max(W / img.get_width(), H / img.get_height())  # fill without stretching
+                img = pg.transform.smoothscale(img, (int(img.get_width() * s) + 1, int(img.get_height() * s) + 1))
+                out = pg.Surface((W, H))
+                out.blit(img, img.get_rect(center=(W // 2, H // 2)))
+                self.bg_cache[name] = out
+            except pg.error:
+                self.bg_cache[name] = None
+        surf = self.bg_cache[name]
+        return surf, name if surf else T("bg.broken", v=name)
+
+    def change(self, attr, d):
+        setattr(self, attr, getattr(self, attr) + d)
+
+    def pick(self, i, k, d):
+        self.team[i][k] += d
+
+    def cycle(self, attr, options, d):
+        setattr(self, attr, options[(options.index(getattr(self, attr)) + d) % len(options)])
+
+    def set_lang(self, d):
+        langs = LANGS
+        self.settings["lang"] = langs[(langs.index(get_lang()) + d) % len(langs)]
+        set_lang(self.settings["lang"])
+        save_settings(self.settings)
+
+    def level(self, d):
+        self.settings["difficulty"] = LEVELS[(LEVELS.index(self.settings["difficulty"]) + d) % 3]
+        save_settings(self.settings)
+
+    def open_select(self, mode):
+        self.mode = mode
+        self.size = {"2v2": 2, "3v3": 3}.get(mode, 1)
+        self.opp = {"cpu": self.settings["difficulty"], "training": "dummy"}.get(mode, "human")
+        self.go("select")
+
+    def randomize(self):
+        n = len(list_chars())
+        if n:
+            for i in (0, 1):
+                self.team[i] = [random.randrange(n) for _ in range(3)]
+
+    def start(self):
+        names = list_chars()
+        try:
+            chars = [[load_char(names[s % len(names)]) for s in self.team[i][:self.size]] for i in (0, 1)]
+        except (ValueError, KeyError, OSError, pg.error) as e:
+            ask(messagebox.showerror, T("dlg.error"), T("dlg.damaged", e=e))
+            return
+        training = self.mode == "training"
+        cpu = self.opp if self.opp in LEVELS else None
+        labels = (T("m.team1"), T("m.teamcpu") if cpu else T("m.team2"))
+        self.ui.focus_visible = True
+        if run_match(self.ui, self.ctl, chars, self.floor, self.background()[0], training, cpu, labels) == "quit":
+            self.running = False
+        self.ui.focus = 0
+
+    # ------------------------------------------------------------ drawing
+    def hint(self):
+        ui = self.ui
+        s = T("hint.pad") if self.ctl.pads else T("hint.kb")
+        ui.text(s, (W // 2, 700), (150, 150, 180), center=True)
+
+    def draw(self):
+        ui = self.ui
+        ui.begin()
+        self.screen.fill((24, 22, 40))
+        names = list_chars()
+        if self.page == "menu":
+            ui.text(T("title"), (W // 2, 110), (255, 200, 60), True, True)
+            items = [("menu.fight", lambda: self.go("modes")), ("menu.new", self.edit),
+                     ("menu.library", lambda: self.go("library")), ("menu.import_bg", self.add_bg),
+                     ("menu.settings", lambda: self.go("settings")),
+                     ("menu.quit", lambda: setattr(self, "running", False))]
+            for n, (key, fn) in enumerate(items):
+                ui.button((430, 190 + n * 66, 420, 54), T(key), fn, mid=True)
+            pads = ", ".join(self.ctl.names())
+            ui.text(f"{T('controller')}: {pads}" if pads else T("no_controller"), (W // 2, 620),
+                    (130, 220, 150) if pads else (150, 150, 180), center=True)
+            self.hint()
+            return
+        if self.page == "modes":
+            ui.text(T("modes.title"), (W // 2, 90), (255, 200, 60), True, True)
+            lvl = self.settings["difficulty"]
+            ui.selector((430, 170, 420, 54), f"{T('mode.cpu')}: {T('diff.' + lvl)}",
+                        lambda: self.level(-1), lambda: self.level(1), ok=lambda: self.open_select("cpu"))
+            for n, m in enumerate(MODES[1:]):
+                ui.button((430, 236 + n * 66, 420, 54), T("mode." + m), lambda m=m: self.open_select(m), mid=True)
+            ui.button((20, 660, 160, 44), T("back"), self.back)
+            f = min(ui.focus, len(ui.widgets) - 1)
+            if f < len(MODES):
+                ui.text(T(f"mode.{MODES[f]}.desc"), (W // 2, 580), (255, 230, 120), center=True, mid=True)
+            self.hint()
+            return
+        if self.page == "settings":
+            ui.text(T("set.title"), (W // 2, 90), (255, 200, 60), True, True)
+            ui.selector((400, 190, 480, 54), T("set.language", v=LANG_NAMES[get_lang()]),
+                        lambda: self.set_lang(-1), lambda: self.set_lang(1))
+            ui.selector((400, 256, 480, 54), T("set.fullscreen", v=T("on" if self.settings.get("fullscreen") else "off")),
+                        self.toggle_fullscreen, self.toggle_fullscreen)
+            ui.button((400, 322, 480, 54), T("set.controls"), lambda: self.go("controls"), mid=True)
+            ui.button((20, 660, 160, 44), T("back"), self.back)
+            self.hint()
+            return
+        if self.page == "controls":
+            ui.text(T("ctl.title"), (W // 2, 70), (255, 200, 60), True, True)
+            ui.text(T("ctl.pad_head"), (90, 140), (255, 220, 60), mid=True)
+            for n in range(1, 5):
+                ui.text(T(f"ctl.pad{n}"), (90, 180 + (n - 1) * 30))
+            ui.text(T("ctl.kb_head"), (90, 330), (255, 220, 60), mid=True)
+            for n in range(1, 4):
+                ui.text(T(f"ctl.kb{n}"), (90, 370 + (n - 1) * 30))
+            ui.text(T("ctl.note"), (90, 500), (150, 150, 180))
+            ui.button((20, 660, 160, 44), T("back"), self.back)
+            return
+        if not names:
+            ui.text(T("sel.none"), (W // 2, 300), center=True, mid=True)
+            ui.button((20, 660, 160, 44), T("back"), self.back)
+            return
+        if self.page == "library":
+            pages = max(1, (len(names) + 9) // 10)
+            self.lib_page %= pages
+            first = self.lib_page * 10
+            for n, name in enumerate(names[first:first + 10]):
+                y = 50 + n * 58
+                ui.text(name, (240, y + 12), mid=True)
+                ui.button((600, y, 130, 46), T("lib.edit"), lambda f=name: self.edit(f))
+                ui.button((740, y, 130, 46), T("lib.copy"), lambda f=name: self.copy(f))
+                ui.button((880, y, 130, 46), T("lib.delete"), lambda f=name: self.delete(f))
+            if pages > 1:
+                ui.button((540, 660, 200, 44), T("lib.next"), lambda: self.change("lib_page", 1))
+            ui.button((20, 660, 160, 44), T("back"), self.back)  # last, so focus starts on the list
+            return
+        # fighter selection
+        ui.text(T("sel.title"), (W // 2, 36), (255, 200, 60), center=True, mid=True)
+        y = 70
+        for i in (0, 1):
+            who = T("sel.p1") if i == 0 else (
+                T("sel.dummy") if self.mode == "training" else
+                T("sel.cpu") if self.opp in LEVELS else T("sel.p2"))
+            for k in range(self.size):
+                name = names[self.team[i][k] % len(names)]
+                tag = who if self.size == 1 else f"{who} - {T('sel.fighter', n=k + 1)}"
+                ui.selector((340, y, 600, 42), f"{tag}: {name}",
+                            lambda i=i, k=k: self.pick(i, k, -1), lambda i=i, k=k: self.pick(i, k, 1))
+                th = self.thumb(name)
+                if th:
+                    self.screen.blit(th, th.get_rect(midleft=(960, y + 21)))
+                y += 48
+            y += 6
+        if self.mode != "training":
+            opp = T("sel.human") if self.opp == "human" else T("sel.cpu_level", v=T("diff." + self.opp))
+            ui.selector((340, y, 600, 42), T("sel.opponent", v=opp),
+                        lambda: self.cycle("opp", OPPONENTS, -1), lambda: self.cycle("opp", OPPONENTS, 1))
+            y += 48
+        ui.selector((340, y, 600, 42), T("sel.background", v=self.background()[1]),
+                    lambda: self.change("bg", -1), lambda: self.change("bg", 1))
+        y += 48
+        ui.selector((340, y, 600, 42), T("sel.floor", v=self.floor),
+                    lambda: self.change("floor", 10), lambda: self.change("floor", -10))
+        y += 54
+        ui.button((340, y, 290, 46), T("sel.random"), self.randomize)
+        ui.button((650, y, 290, 46), T("sel.go"), self.start, True, mid=True)
+        ui.button((20, 660, 160, 44), T("back"), self.back)
+
+    # ------------------------------------------------------------ main loop
+    def run(self):
+        clock = pg.time.Clock()
+        while self.running:
+            self.draw()
+            self.ui.focus = max(0, min(self.ui.focus, len(self.ui.widgets) - 1))
+            pg.display.flip()
+            events = pg.event.get()
+            navs = self.ctl.feed(events)
+            for e in events:
+                if e.type == pg.QUIT:
+                    self.running = False
+                elif e.type == pg.KEYDOWN and e.key == pg.K_F11:
+                    self.toggle_fullscreen()
+                elif e.type == pg.MOUSEMOTION:
+                    self.ui.focus_visible = False
+                    self.ui.hover(e.pos)
+                elif e.type == pg.MOUSEBUTTONDOWN and e.button == 1:
+                    self.ui.click(e.pos)
+            for n in navs:
+                if n == "back":
+                    self.back()
+                else:
+                    self.ui.nav(n)
+            clock.tick(60)
+        pg.quit()
+
+
+if __name__ == "__main__":
+    App().run()
