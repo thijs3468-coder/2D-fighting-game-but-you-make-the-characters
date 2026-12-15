@@ -1,4 +1,8 @@
 import random
+import stat
+import tempfile
+import zipfile
+from pathlib import PurePosixPath
 from common import *
 from i18n import LANGS, LANG_NAMES, get_lang
 from inputs import Controls
@@ -9,7 +13,16 @@ IMG_EXT = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
 MODES = ["cpu", "training", "1v1", "2v2", "3v3"]
 LEVELS = ["easy", "normal", "hard"]
 OPPONENTS = ["human", "easy", "normal", "hard"]
-PARENT = {"modes": "menu", "select": "modes", "library": "menu", "settings": "menu", "controls": "settings"}
+PARENT = {"modes": "menu", "select": "modes", "library": "menu", "settings": "menu", "controls": "settings", "tutorial": "menu"}
+TUTORIAL_PAGES = [
+    ("tut.p1.title", [f"tut.p1.{n}" for n in range(1, 8)]),
+    ("tut.p2.title", [f"tut.p2.{n}" for n in range(1, 8)]),
+    ("tut.p3.title", [f"tut.p3.{n}" for n in range(1, 8)]),
+    ("tut.p4.title", [f"tut.p4.{n}" for n in range(1, 8)]),
+    ("tut.p5.title", [f"tut.p5.{n}" for n in range(1, 8)]),
+    ("tut.p6.title", [f"tut.p6.{n}" for n in range(1, 8)]),
+    ("tut.p7.title", [f"tut.p7.{n}" for n in range(1, 8)]),
+]
 
 
 class App:
@@ -24,6 +37,7 @@ class App:
         self.ui = UI(self.screen)
         self.ctl = Controls()
         self.page, self.mode, self.size, self.opp = "menu", "1v1", 1, "human"
+        self.tutorial_page = 0
         self.team = [[0, 0, 0], [0, 0, 0]]
         self.bg, self.floor, self.lib_page = 0, 620, 0
         self.bgs, self.bg_cache, self.thumbs = [], {}, {}
@@ -50,6 +64,10 @@ class App:
     def back(self):
         if self.page in PARENT:
             self.go(PARENT[self.page])
+
+    def open_tutorial(self):
+        self.tutorial_page = 0
+        self.go("tutorial")
 
     def refresh_bgs(self):
         self.bgs = sorted(f for f in os.listdir(BGS) if f.lower().endswith(IMG_EXT))
@@ -115,6 +133,104 @@ class App:
                 target, n = os.path.join(BGS, f"{name}_{n}{ext}"), n + 1
             shutil.copy(path, target)
             self.refresh_bgs()
+
+    def export_char(self, folder):
+        """Export one complete fighter, including metadata and every animation frame."""
+        path = ask(filedialog.asksaveasfilename, defaultextension=".pfschar",
+                   initialfile=f"{safe(folder)}.pfschar",
+                   filetypes=[(T("dlg.char_files"), "*.pfschar")])
+        if not path:
+            return
+        source = os.path.join(CHARS, folder)
+        try:
+            with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=8) as archive:
+                for base, _, files in os.walk(source):
+                    for filename in files:
+                        full = os.path.join(base, filename)
+                        rel = os.path.relpath(full, source).replace(os.sep, "/")
+                        archive.write(full, rel)
+            ask(messagebox.showinfo, T("dlg.exported_t"), T("dlg.exported", n=folder))
+        except (OSError, zipfile.BadZipFile) as e:
+            ask(messagebox.showerror, T("dlg.error"), T("dlg.export_fail", e=e))
+
+    def import_char(self):
+        """Safely import a complete .pfschar archive into the character library."""
+        path = ask(filedialog.askopenfilename,
+                   filetypes=[(T("dlg.char_files"), "*.pfschar *.zip")])
+        if not path:
+            return
+        created = None
+        try:
+            with zipfile.ZipFile(path, "r") as archive, tempfile.TemporaryDirectory(prefix="pfs_import_") as temp_dir:
+                infos = archive.infolist()
+                if not infos or len(infos) > 10000:
+                    raise ValueError("The character archive is empty or contains too many files.")
+                total_size = sum(info.file_size for info in infos)
+                if total_size > 200 * 1024 * 1024:
+                    raise ValueError("The character archive is larger than 200 MB.")
+                char_files = []
+                for info in infos:
+                    name = info.filename
+                    parts = PurePosixPath(name)
+                    raw_parts = name.split("/")
+                    if ("\\" in name or "\x00" in name or parts.is_absolute()
+                            or any(part in ("..", ".") for part in raw_parts)):
+                        raise ValueError("The character archive contains an unsafe file path.")
+                    if any(":" in part for part in parts.parts):
+                        raise ValueError("The character archive contains an unsafe file path.")
+                    mode = (info.external_attr >> 16) & 0o170000
+                    if mode == stat.S_IFLNK:
+                        raise ValueError("Symbolic links are not allowed in character archives.")
+                    if not info.is_dir() and parts.name == "char.json":
+                        char_files.append(name)
+                if len(char_files) != 1:
+                    raise ValueError("The archive must contain exactly one char.json file.")
+                meta_path = char_files[0]
+                prefix = meta_path[:-len("char.json")]
+                archive.extractall(temp_dir)
+                source_dir = os.path.join(temp_dir, *PurePosixPath(prefix).parts) if prefix else temp_dir
+                with open(os.path.join(source_dir, "char.json"), encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                if not isinstance(meta, dict) or not isinstance(meta.get("name"), str) or not meta["name"].strip():
+                    raise ValueError("The character metadata is missing a valid name.")
+                anims = meta.get("anims")
+                if not isinstance(anims, dict) or not set(ANIMS).issubset(anims):
+                    raise ValueError("The character is missing one or more required animations.")
+                for key in ANIMS:
+                    anim = anims[key]
+                    if not isinstance(anim, dict):
+                        raise ValueError(f"Invalid animation data: {key}")
+                    count = anim.get("frames")
+                    if not isinstance(count, int) or count < 1 or count > 500:
+                        raise ValueError(f"Invalid frame count in animation: {key}")
+                    if not isinstance(anim.get("hit"), list) or len(anim["hit"]) != count:
+                        raise ValueError(f"Invalid hitbox data in animation: {key}")
+                    if not isinstance(anim.get("spawn"), list) or len(anim["spawn"]) != count:
+                        raise ValueError(f"Invalid projectile data in animation: {key}")
+                    for frame_index in range(count):
+                        frame_path = os.path.join(source_dir, f"{key}_{frame_index}.png")
+                        if not os.path.isfile(frame_path):
+                            raise ValueError(f"Missing frame image: {key}_{frame_index}.png")
+                        # Load once now so broken image files are rejected during import, not later in a match.
+                        pg.image.load(frame_path).convert_alpha()
+                base_name = safe(meta["name"])
+                chosen_name, suffix = base_name, 2
+                while chosen_name in list_chars():
+                    chosen_name = f"{base_name} {suffix}"
+                    suffix += 1
+                meta["name"] = chosen_name
+                with open(os.path.join(source_dir, "char.json"), "w", encoding="utf-8") as fh:
+                    json.dump(meta, fh, indent=1)
+                created = os.path.join(CHARS, chosen_name)
+                shutil.copytree(source_dir, created)
+                # Final consistency check through the same loader used by the game.
+                load_char(chosen_name)
+            self.thumbs.pop(chosen_name, None)
+            ask(messagebox.showinfo, T("dlg.imported_t"), T("dlg.imported", n=chosen_name))
+        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, pg.error) as e:
+            if created and os.path.isdir(created):
+                shutil.rmtree(created, ignore_errors=True)
+            ask(messagebox.showerror, T("dlg.error"), T("dlg.import_fail", e=e))
 
     def background(self):
         """(surface or None, label). Scaled backgrounds are cached."""
@@ -195,10 +311,11 @@ class App:
             ui.text(T("title"), (W // 2, 110), (255, 200, 60), True, True)
             items = [("menu.fight", lambda: self.go("modes")), ("menu.new", self.edit),
                      ("menu.library", lambda: self.go("library")), ("menu.import_bg", self.add_bg),
+                     ("menu.import_char", self.import_char), ("menu.tutorial", self.open_tutorial),
                      ("menu.settings", lambda: self.go("settings")),
                      ("menu.quit", lambda: setattr(self, "running", False))]
             for n, (key, fn) in enumerate(items):
-                ui.button((430, 190 + n * 66, 420, 54), T(key), fn, mid=True)
+                ui.button((430, 164 + n * 51, 420, 44), T(key), fn, mid=True)
             pads = ", ".join(self.ctl.names())
             ui.text(f"{T('controller')}: {pads}" if pads else T("no_controller"), (W // 2, 620),
                     (130, 220, 150) if pads else (150, 150, 180), center=True)
@@ -238,6 +355,23 @@ class App:
             ui.text(T("ctl.note"), (90, 500), (150, 150, 180))
             ui.button((20, 660, 160, 44), T("back"), self.back)
             return
+        if self.page == "tutorial":
+            page_count = len(TUTORIAL_PAGES)
+            self.tutorial_page %= page_count
+            title_key, line_keys = TUTORIAL_PAGES[self.tutorial_page]
+            ui.text(T("tut.title"), (W // 2, 58), (255, 200, 60), True, True)
+            ui.text(T(title_key), (W // 2, 122), (130, 220, 255), center=True, mid=True)
+            for n, key in enumerate(line_keys):
+                ui.text(T(key), (105, 184 + n * 48), (235, 235, 245))
+            ui.text(T("tut.page", n=self.tutorial_page + 1, total=page_count),
+                    (W // 2, 570), (150, 150, 180), center=True)
+            ui.button((20, 660, 160, 44), T("back"), self.back)
+            ui.button((420, 610, 200, 48), T("tut.previous"),
+                      lambda: self.change("tutorial_page", -1), mid=True)
+            ui.button((660, 610, 200, 48), T("tut.next"),
+                      lambda: self.change("tutorial_page", 1), mid=True)
+            self.hint()
+            return
         if not names:
             ui.text(T("sel.none"), (W // 2, 300), center=True, mid=True)
             ui.button((20, 660, 160, 44), T("back"), self.back)
@@ -249,9 +383,10 @@ class App:
             for n, name in enumerate(names[first:first + 10]):
                 y = 50 + n * 58
                 ui.text(name, (240, y + 12), mid=True)
-                ui.button((600, y, 130, 46), T("lib.edit"), lambda f=name: self.edit(f))
-                ui.button((740, y, 130, 46), T("lib.copy"), lambda f=name: self.copy(f))
-                ui.button((880, y, 130, 46), T("lib.delete"), lambda f=name: self.delete(f))
+                ui.button((520, y, 125, 46), T("lib.edit"), lambda f=name: self.edit(f))
+                ui.button((655, y, 125, 46), T("lib.copy"), lambda f=name: self.copy(f))
+                ui.button((790, y, 125, 46), T("lib.export"), lambda f=name: self.export_char(f))
+                ui.button((925, y, 125, 46), T("lib.delete"), lambda f=name: self.delete(f))
             if pages > 1:
                 ui.button((540, 660, 200, 44), T("lib.next"), lambda: self.change("lib_page", 1))
             ui.button((20, 660, 160, 44), T("back"), self.back)  # last, so focus starts on the list

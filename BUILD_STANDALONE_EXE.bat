@@ -20,7 +20,7 @@ echo Installing build tools - internet needed the first time only...
 if errorlevel 1 ( echo Install failed. & pause & exit /b 1 )
 
 %PY% -m PyInstaller --noconfirm --clean --onefile --windowed --name PixelFighterStudio ^
-  --collect-submodules pygame --hidden-import pygame._sdl2.controller main.py
+  --collect-all pygame --collect-all numpy --hidden-import pygame._sdl2.controller main.py
 if errorlevel 1 ( echo Build failed. & pause & exit /b 1 )
 
 copy /y "dist\PixelFighterStudio.exe" "PixelFighterStudio.exe" >nul

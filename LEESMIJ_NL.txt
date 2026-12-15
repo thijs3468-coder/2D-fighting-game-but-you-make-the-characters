@@ -1,53 +1,40 @@
-PIXEL FIGHTER STUDIO  (English version: README.txt)
+PIXEL FIGHTER STUDIO - NEDERLANDSE INFORMATIE
 
-INSTALLEREN
-  Installeer Python 3.10+ van python.org (vink "Add python.exe to PATH" aan), pak de zip uit, dubbelklik run_game.bat.
-  Alleen de eerste keer is internet nodig (pygame-ce wordt geinstalleerd).
-  Update je van een oudere versie? Pak uit over je oude map, of kopieer je oude "data"-map hierheen
-  (daar staan je personages, achtergronden en toetsinstellingen in).
-  Er zitten twee voorbeeldvechters bij (Sample Red / Sample Blue) - verwijder ze in de BIBLIOTHEEK als je ze niet wilt.
+SPELEN OP WINDOWS ZONDER INSTALLATIE
+  De kant-en-klare Windows-versie wordt door GitHub Actions gebouwd.
+  Open op GitHub het tabblad Actions, kies de nieuwste geslaagde run van
+  "Build Windows release" en download bij Artifacts: PixelFighterStudio-Windows.
+  Pak de ZIP uit en dubbelklik op PixelFighterStudio.exe.
+  Python, Pygame en andere bibliotheken hoeven niet apart geïnstalleerd te worden.
 
-EXE-BESTANDEN MAKEN
-  BAT_TO_EXE.bat            Zet run_game.bat om in run_game.exe (sleep een andere .bat erop om die om te zetten).
-                            De .exe heeft nog Python nodig, hij vervangt alleen de .bat.
-  BUILD_STANDALONE_EXE.bat  Bouwt PixelFighterStudio.exe met alles erin - geen Python nodig om te draaien.
-                            Houd de map "data" naast de .exe.
-  Beide hebben eenmalig internet nodig (ze installeren PyInstaller).
+PROJECT OP GITHUB ZETTEN
+  1. Maak een lege GitHub-repository.
+  2. Pak deze project-ZIP uit.
+  3. Upload alle bestanden en mappen uit de map PixelFighterStudio naar de hoofdmap
+     van je repository. Vergeet de verborgen map .github niet.
+  4. Commit de bestanden naar main. GitHub bouwt daarna automatisch de Windows-ZIP.
+  5. Download het resultaat bij de Artifacts van de workflow-run.
 
-GEVECHTSMODI (VECHTEN in het hoofdmenu)
-  TEGEN CPU  1 tegen 1 tegen de computer: Makkelijk / Normaal / Moeilijk (links/rechts op de rij verandert het).
-  TRAINING   Trainingspop. Oneindige tijd, levens vullen aan, hitboxen en combo-info zichtbaar.
-             Pauzemenu: gedrag van de pop (Staan/Bukken/Blokkeren/Springen/CPU/Speler 2), hitboxen aan/uit, reset.
-  1 TEGEN 1  Twee spelers, elk een vechter.
-  2 TEGEN 2  Kies 2 vechters per kant en wissel tijdens het gevecht (kort wachttijd na elke wissel).
-             Een uitgeschakelde vechter wordt automatisch vervangen. Een ronde is verloren als je hele team uit is.
-  3 TEGEN 3  Hetzelfde, met 3 vechters per kant.
-  Op het keuzescherm kun je in elke modus de tegenstander op Speler 2 of een CPU-niveau zetten
-  (dus 2 tegen 2 tegen de CPU kan ook). Wie als eerste 2 rondes wint, wint het gevecht.
+LET OP
+  Deze broncode-ZIP bevat nog geen vooraf gebouwde Windows .exe. De GitHub-workflow
+  bouwt de echte Windows-uitvoer op een Windows-runner en levert een ZIP op die
+  direct speelbaar is zonder Python of aparte library-installaties.
 
-CONTROLLER (Xbox, PlayStation, Switch Pro en de meeste andere controllers)
-  Menu's    D-pad / linker stick: bewegen   A: kiezen   B: terug   Start: pauze
-            Op een "< waarde >"-rij: links/rechts verandert de waarde.
-  Vechten   Linker stick / D-pad: lopen, omhoog = springen, omlaag = bukken      A: springen
-            X / Y / B: aanval 1 / 2 / 3        LB of LT: blokkeren        RB of RT: wissel van vechter
-  Controller 1 = Speler 1, controller 2 = Speler 2. Tegen de CPU mag Speler 1 elke controller gebruiken.
-  Je kunt een controller op elk moment aansluiten. De personage-editor vraagt muis en toetsenbord (het is een tekenprogramma).
+VANUIT BRONCODE STARTEN (ALLEEN VOOR ONTWIKKELAARS)
+  Daarvoor is Python 3.10+ nodig plus de pakketten uit requirements.txt.
+  Start daarna DEV_RUN_GAME.bat. Voor een lokale Windows .exe kun je
+  BUILD_STANDALONE_EXE.bat gebruiken.
 
-TOETSENBORD
-  Speler 1: A/D lopen, W springen, S bukken, R blokkeren, F/G/H aanval, T wisselen
-  Speler 2: pijltjes, rechter Shift blokkeren, , . / aanval, rechter Ctrl wisselen
-  Menu's: pijltjes/WASD, Enter, Esc.   Esc = pauze.   F11 = volledig scherm.
-  Toetsen aanpassen in data/controls.json (ontstaat na de eerste start).
+IN HET SPEL
+  In het hoofdmenu staat TUTORIAL / HANDLEIDING. De zeven pagina's leggen de
+  spelmodi, besturing, personage-editor, animaties, hitboxen, projectielen en
+  opslaan/importeren/exporteren uit.
+  Gebruik Export in de Bibliotheek om een compleet personage als .pfschar op te
+  slaan. Met Personage importeren in het hoofdmenu laad je dat bestand later weer in.
+  De Import/Export-knoppen in de editor zijn alleen voor losse PNG-frames en
+  horizontale spritestrips.
 
-TAAL
-  Standaard Engels. INSTELLINGEN > Taal schakelt naar Nederlands (en terug).
-
-PERSONAGES MAKEN (ongewijzigd)
-  NIEUW PERSONAGE -> naam en formaat (bv. 32x48 of 512x512). Teken naar RECHTS kijkend, voeten onderaan.
-  Teken minstens "Stilstaan". Opslaan: grote knop OPSLAAN of Ctrl+S.
-  Aanval: kies Aanval 1-3, voeg frames toe met "+ Frame", zet met gereedschap Hitbox een rood vak op de frames
-  die raken (rechtsklik wist). Projectiel: teken Projectiel 1-3 en zet bij de bijbehorende aanval
-  "Schiet projectiel op dit frame" aan. Aanvalsnamen kun je zelf kiezen (Naam wijzigen).
-
-CPU AANPASSEN
-  ai.py, bovenaan: LEVELS bevat de getallen voor Makkelijk / Normaal / Moeilijk (reactietijd, blokkeren, aanvalslust).
+PERSONAGES EN INSTELLINGEN
+  Je personages staan in data/characters. Maak regelmatig een back-up van die map.
+  Instellingen en toetsen worden opgeslagen in data/settings.json en
+  data/controls.json. Verwijder de map data niet bij een update.

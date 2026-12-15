@@ -1,0 +1,206 @@
+{
+ "name": "Sample Red",
+ "hp": 100,
+ "speed": 5,
+ "jump": 17,
+ "height": 220,
+ "anims": {
+  "idle": {
+   "dur": 6,
+   "frames": 2,
+   "hit": [
+    null,
+    null
+   ],
+   "spawn": [
+    false,
+    false
+   ]
+  },
+  "walk": {
+   "dur": 6,
+   "frames": 2,
+   "hit": [
+    null,
+    null
+   ],
+   "spawn": [
+    false,
+    false
+   ]
+  },
+  "jump": {
+   "dur": 6,
+   "frames": 1,
+   "hit": [
+    null
+   ],
+   "spawn": [
+    false
+   ]
+  },
+  "crouch": {
+   "dur": 6,
+   "frames": 1,
+   "hit": [
+    null
+   ],
+   "spawn": [
+    false
+   ]
+  },
+  "block": {
+   "dur": 6,
+   "frames": 1,
+   "hit": [
+    null
+   ],
+   "spawn": [
+    false
+   ]
+  },
+  "hurt": {
+   "dur": 6,
+   "frames": 1,
+   "hit": [
+    null
+   ],
+   "spawn": [
+    false
+   ]
+  },
+  "ko": {
+   "dur": 6,
+   "frames": 2,
+   "hit": [
+    null,
+    null
+   ],
+   "spawn": [
+    false,
+    false
+   ]
+  },
+  "win": {
+   "dur": 6,
+   "frames": 1,
+   "hit": [
+    null
+   ],
+   "spawn": [
+    false
+   ]
+  },
+  "move1": {
+   "dur": 4,
+   "frames": 3,
+   "hit": [
+    null,
+    [
+     17,
+     14,
+     15,
+     8
+    ],
+    null
+   ],
+   "spawn": [
+    false,
+    false,
+    false
+   ],
+   "name": "Punch",
+   "dmg": 7,
+   "kb": 6,
+   "stun": 14,
+   "lunge": 0,
+   "cooldown": 10,
+   "pspeed": 9,
+   "pvy": 0,
+   "plife": 90
+  },
+  "move2": {
+   "dur": 6,
+   "frames": 3,
+   "hit": [
+    null,
+    [
+     18,
+     28,
+     14,
+     8
+    ],
+    null
+   ],
+   "spawn": [
+    false,
+    false,
+    false
+   ],
+   "name": "Kick",
+   "dmg": 12,
+   "kb": 12,
+   "stun": 22,
+   "lunge": 0,
+   "cooldown": 22,
+   "pspeed": 9,
+   "pvy": 0,
+   "plife": 90
+  },
+  "move3": {
+   "dur": 7,
+   "frames": 3,
+   "hit": [
+    null,
+    null,
+    null
+   ],
+   "spawn": [
+    false,
+    true,
+    false
+   ],
+   "name": "Fireball",
+   "dmg": 10,
+   "kb": 8,
+   "stun": 20,
+   "lunge": 0,
+   "cooldown": 50,
+   "pspeed": 11,
+   "pvy": 0,
+   "plife": 70
+  },
+  "proj1": {
+   "dur": 6,
+   "frames": 1,
+   "hit": [
+    null
+   ],
+   "spawn": [
+    false
+   ]
+  },
+  "proj2": {
+   "dur": 6,
+   "frames": 1,
+   "hit": [
+    null
+   ],
+   "spawn": [
+    false
+   ]
+  },
+  "proj3": {
+   "dur": 6,
+   "frames": 2,
+   "hit": [
+    null,
+    null
+   ],
+   "spawn": [
+    false,
+    false
+   ]
+  }
+ }
+}
