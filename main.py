@@ -7,6 +7,7 @@ from common import *
 from i18n import LANGS, LANG_NAMES, get_lang
 from inputs import Controls
 from editor import Editor
+from gamepad_dialogs import GamepadDialogs
 from fight import run_match
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
@@ -29,13 +30,11 @@ class App:
     def __init__(self):
         pg.init()
         self.settings = load_settings()
-        flags = pg.SCALED | pg.RESIZABLE
-        self.screen = pg.display.set_mode((W, H), flags)
+        self.screen = set_display_mode(self.settings.get("fullscreen", False))
         pg.display.set_caption("Pixel Fighter Studio")
-        if self.settings.get("fullscreen"):
-            self.fullscreen(True)
         self.ui = UI(self.screen)
         self.ctl = Controls()
+        self.dialogs = GamepadDialogs(self.screen, self.ctl)
         self.page, self.mode, self.size, self.opp = "menu", "1v1", 1, "human"
         self.tutorial_page = 0
         self.team = [[0, 0, 0], [0, 0, 0]]
@@ -47,15 +46,20 @@ class App:
     # ------------------------------------------------------------ helpers
     def fullscreen(self, on):
         try:
-            if bool(pg.display.get_surface().get_flags() & pg.FULLSCREEN) != on:
-                pg.display.toggle_fullscreen()
-            self.settings["fullscreen"] = on
+            new_screen = set_display_mode(bool(on))
         except pg.error:
-            pass
+            return False
+        self.screen = new_screen
+        self.ui.screen = new_screen
+        if hasattr(self, "dialogs"):
+            self.dialogs.set_screen(new_screen)
+        self.settings["fullscreen"] = bool(on)
+        return True
 
     def toggle_fullscreen(self, *_):
-        self.fullscreen(not self.settings.get("fullscreen"))
-        save_settings(self.settings)
+        target = not is_fullscreen()
+        if self.fullscreen(target):
+            save_settings(self.settings)
 
     def go(self, page):
         self.page = page
@@ -90,25 +94,35 @@ class App:
             if folder:
                 c = load_char(folder)
             else:
-                name = ask(simpledialog.askstring, T("dlg.new_title"), T("dlg.name"))
-                if not name:
+                name = self.dialogs.text_input(T("dlg.new_title"), T("dlg.name"), "My Fighter", 32, "name")
+                if not name or not safe(name):
                     return
-                if safe(name) in list_chars():
-                    ask(messagebox.showwarning, T("dlg.exists_t"), T("dlg.exists"))
-                    return
-                size = ask(simpledialog.askstring, T("dlg.size_t"), T("dlg.size"), initialvalue="32x48")
+                size = self.dialogs.text_input(T("ed.anim_size_t"), T("dlg.canvas_prompt"), "32x48", 12)
                 if not size:
                     return
-                w, h = map(int, size.lower().split("x"))
-                c = new_char(safe(name), w, h)
+                try:
+                    w, h = map(int, size.lower().replace(" ", "").split("x"))
+                    if not (1 <= w <= 256 and 1 <= h <= 256):
+                        raise ValueError("Canvas dimensions must be between 1 and 256 pixels.")
+                except (ValueError, TypeError):
+                    self.dialogs.message(T("dlg.canvas_size_invalid"), T("dlg.canvas_help"))
+                    return
+                name = safe(name)
+                if name in list_chars() and not self.dialogs.confirm(
+                        T("dlg.replace_title"), T("dlg.replace_prompt", n=name)):
+                    return
+                c = new_char(name, w, h)
                 save_char(c)
             self.thumbs.pop(c["name"], None)
             self.ui.focus_visible = False
-            Editor(self.ui, c).run()
+            Editor(self.ui, c, self.ctl, self.dialogs).run()
+            self.screen = self.ui.screen
+            self.dialogs.set_screen(self.screen)
+            self.settings = load_settings()
             self.thumbs.pop(c["name"], None)
             self.ui.focus_visible = True
         except (ValueError, KeyError, OSError, pg.error, MemoryError) as e:
-            ask(messagebox.showerror, T("dlg.error"), T("dlg.open_fail", e=e))
+            self.dialogs.message(T("dlg.error"), T("dlg.open_fail", e=e))
 
     def copy(self, folder):
         n = 2
@@ -119,26 +133,28 @@ class App:
         save_char(c)
 
     def delete(self, folder):
-        if ask(messagebox.askyesno, T("dlg.del_t"), T("dlg.del", n=folder)):
-            shutil.rmtree(os.path.join(CHARS, folder))
+        if self.dialogs.confirm(T("dlg.del_t"), T("dlg.del", n=folder)):
+            shutil.rmtree(os.path.join(CHARS, folder), ignore_errors=True)
             self.thumbs.pop(folder, None)
 
     def add_bg(self):
-        exts = " ".join("*" + e for e in IMG_EXT)
-        path = ask(filedialog.askopenfilename, filetypes=[(T("dlg.images"), exts)])
+        path = self.dialogs.file(T("menu.import_bg"), IMG_EXT)
         if path:
             name, ext = os.path.splitext(os.path.basename(path))
             target, n = os.path.join(BGS, name + ext), 2
             while os.path.exists(target):
                 target, n = os.path.join(BGS, f"{name}_{n}{ext}"), n + 1
-            shutil.copy(path, target)
-            self.refresh_bgs()
+            try:
+                shutil.copy(path, target)
+                self.refresh_bgs()
+                self.bg_cache.clear()
+            except OSError as e:
+                self.dialogs.message(T("dlg.error"), str(e))
 
     def export_char(self, folder):
         """Export one complete fighter, including metadata and every animation frame."""
-        path = ask(filedialog.asksaveasfilename, defaultextension=".pfschar",
-                   initialfile=f"{safe(folder)}.pfschar",
-                   filetypes=[(T("dlg.char_files"), "*.pfschar")])
+        path = self.dialogs.file(T("lib.export"), (".pfschar",), save=True,
+                                 default_name=f"{safe(folder)}.pfschar")
         if not path:
             return
         source = os.path.join(CHARS, folder)
@@ -149,14 +165,13 @@ class App:
                         full = os.path.join(base, filename)
                         rel = os.path.relpath(full, source).replace(os.sep, "/")
                         archive.write(full, rel)
-            ask(messagebox.showinfo, T("dlg.exported_t"), T("dlg.exported", n=folder))
+            self.dialogs.message(T("dlg.exported_t"), T("dlg.exported", n=folder))
         except (OSError, zipfile.BadZipFile) as e:
-            ask(messagebox.showerror, T("dlg.error"), T("dlg.export_fail", e=e))
+            self.dialogs.message(T("dlg.error"), T("dlg.export_fail", e=e))
 
     def import_char(self):
         """Safely import a complete .pfschar archive into the character library."""
-        path = ask(filedialog.askopenfilename,
-                   filetypes=[(T("dlg.char_files"), "*.pfschar *.zip")])
+        path = self.dialogs.file(T("menu.import_char"), (".pfschar", ".zip"))
         if not path:
             return
         created = None
@@ -226,11 +241,11 @@ class App:
                 # Final consistency check through the same loader used by the game.
                 load_char(chosen_name)
             self.thumbs.pop(chosen_name, None)
-            ask(messagebox.showinfo, T("dlg.imported_t"), T("dlg.imported", n=chosen_name))
+            self.dialogs.message(T("dlg.imported_t"), T("dlg.imported", n=chosen_name))
         except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, pg.error) as e:
             if created and os.path.isdir(created):
                 shutil.rmtree(created, ignore_errors=True)
-            ask(messagebox.showerror, T("dlg.error"), T("dlg.import_fail", e=e))
+            self.dialogs.message(T("dlg.error"), T("dlg.import_fail", e=e))
 
     def background(self):
         """(surface or None, label). Scaled backgrounds are cached."""
@@ -286,7 +301,7 @@ class App:
         try:
             chars = [[load_char(names[s % len(names)]) for s in self.team[i][:self.size]] for i in (0, 1)]
         except (ValueError, KeyError, OSError, pg.error) as e:
-            ask(messagebox.showerror, T("dlg.error"), T("dlg.damaged", e=e))
+            self.dialogs.message(T("dlg.error"), T("dlg.damaged", e=e))
             return
         training = self.mode == "training"
         cpu = self.opp if self.opp in LEVELS else None
@@ -294,6 +309,9 @@ class App:
         self.ui.focus_visible = True
         if run_match(self.ui, self.ctl, chars, self.floor, self.background()[0], training, cpu, labels) == "quit":
             self.running = False
+        self.screen = self.ui.screen
+        self.dialogs.set_screen(self.screen)
+        self.settings = load_settings()
         self.ui.focus = 0
 
     # ------------------------------------------------------------ drawing
@@ -305,7 +323,9 @@ class App:
     def draw(self):
         ui = self.ui
         ui.begin()
-        self.screen.fill((24, 22, 40))
+        self.screen.fill((18, 21, 35))
+        pg.draw.rect(self.screen, (23, 28, 45), (24, 24, W - 48, H - 48), border_radius=18)
+        pg.draw.rect(self.screen, (48, 62, 91), (24, 24, W - 48, H - 48), 2, border_radius=18)
         names = list_chars()
         if self.page == "menu":
             ui.text(T("title"), (W // 2, 110), (255, 200, 60), True, True)
@@ -352,7 +372,8 @@ class App:
             ui.text(T("ctl.kb_head"), (90, 330), (255, 220, 60), mid=True)
             for n in range(1, 4):
                 ui.text(T(f"ctl.kb{n}"), (90, 370 + (n - 1) * 30))
-            ui.text(T("ctl.note"), (90, 500), (150, 150, 180))
+            ui.text(T("ctl.note"), (90, 500), (150, 210, 235))
+            ui.text(T("ctl.note2"), (90, 526), (150, 150, 180))
             ui.button((20, 660, 160, 44), T("back"), self.back)
             return
         if self.page == "tutorial":

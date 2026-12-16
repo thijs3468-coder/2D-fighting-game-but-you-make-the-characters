@@ -416,17 +416,25 @@ def run_match(ui, ctl, chars, floor, bg, training=False, cpu=None, labels=("PLAY
         match.reset()
         match.wins = wins
 
+    def toggle_fullscreen():
+        fullscreen = not is_fullscreen()
+        try:
+            ui.screen = set_display_mode(fullscreen)
+            save_settings({**load_settings(), "fullscreen": fullscreen})
+        except pg.error:
+            # Keep the previous display surface alive if the driver rejects a mode.
+            return False
+        return True
+
     while True:
         events = pg.event.get()
         navs = ctl.feed(events)
+        escape_pressed = any(e.type == pg.KEYDOWN and e.key == pg.K_ESCAPE for e in events)
         for e in events:
             if e.type == pg.QUIT:
                 return "quit"
             if e.type == pg.KEYDOWN and e.key == pg.K_F11:
-                try:
-                    pg.display.toggle_fullscreen()
-                except pg.error:
-                    pass
+                toggle_fullscreen()
             elif e.type == pg.MOUSEMOTION:
                 ui.focus_visible = False
                 ui.hover(e.pos)
@@ -438,7 +446,9 @@ def run_match(ui, ctl, chars, floor, bg, training=False, cpu=None, labels=("PLAY
         p1 = ctl.player(0, single)
         p2 = ctl.player(1, False)
         if not menu:
-            if "start" in navs or "back" in navs:
+            # Start pauses on a controller. Escape remains the keyboard pause key.
+            # B is Attack 3 during a fight, so it must not also pause the match.
+            if "start" in navs or escape_pressed:
                 st["paused"] = True
                 ui.focus = 0
             else:
@@ -475,10 +485,16 @@ def run_match(ui, ctl, chars, floor, bg, training=False, cpu=None, labels=("PLAY
                     ui.button((x, y, 440, 50), T("m.reset"), lambda: (reset_pos(), resume()), mid=True)
                     y += 62
                 ui.button((x, y, 440, 50), T("m.quit"), leave, mid=True)
+                fullscreen_y = y + 62
             else:
                 ui.text(T("m.wins", n=match.winner_name()), (W // 2, 160), big=True, center=True)
                 ui.button((x, y, 440, 50), T("m.rematch"), rematch, mid=True)
                 ui.button((x, y + 62, 440, 50), T("m.back_select"), leave, mid=True)
+                fullscreen_y = y + 124
+            fullscreen_on = is_fullscreen()
+            ui.selector((x, fullscreen_y, 440, 46),
+                        T("set.fullscreen", v=T("on" if fullscreen_on else "off")),
+                        toggle_fullscreen, toggle_fullscreen)
             if was_menu:
                 for n in navs:
                     ui.nav(n)

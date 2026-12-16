@@ -4,7 +4,7 @@ SPELEN OP WINDOWS ZONDER INSTALLATIE
   De kant-en-klare Windows-versie wordt door GitHub Actions gebouwd.
   Open op GitHub het tabblad Actions, kies de nieuwste geslaagde run van
   "Build Windows release" en download bij Artifacts: PixelFighterStudio-Windows.
-  Pak de ZIP uit en dubbelklik op PixelFighterStudio.exe.
+  Pak de ZIP uit en dubbelklik op run_game.bat of PixelFighterStudio.exe.
   Python, Pygame en andere bibliotheken hoeven niet apart geïnstalleerd te worden.
 
 PROJECT OP GITHUB ZETTEN
@@ -22,19 +22,45 @@ LET OP
 
 VANUIT BRONCODE STARTEN (ALLEEN VOOR ONTWIKKELAARS)
   Daarvoor is Python 3.10+ nodig plus de pakketten uit requirements.txt.
-  Start daarna DEV_RUN_GAME.bat. Voor een lokale Windows .exe kun je
+  Start daarna run_game.bat of DEV_RUN_GAME.bat. Voor een lokale Windows .exe kun je
   BUILD_STANDALONE_EXE.bat gebruiken.
 
 IN HET SPEL
+  De controller werkt in alle menu's, gevechten, de teken-editor, tekstvelden en de
+  bestandsbrowser. De game leest zowel SDL-controllerinvoer als ruwe Windows-joystick/HID-
+  invoer en controleert bevestigingsknoppen rechtstreeks. Je hebt geen muis of toetsenbord
+  nodig. Gebruik de D-pad of een van de sticks om te navigeren, A om te bevestigen,
+  X om naar de volgende knop te gaan, Y voor de vorige en B om terug te gaan. Zo kun je
+  ook navigeren als Windows de D-pad of stick niet goed doorgeeft. In de editor start
+  je in knopmodus: stick/D-pad navigeren, A kiest, X/Y verplaatsen de focus. Kies
+  TEKENMODUS of druk op L3: de stick/D-pad bewegen de cursor en A tekent of kiest.
+  Druk op X of L3 om terug te gaan naar knopmodus; Y maakt opnieuw. De knoppen
+  ONGEDAAN/OPNIEUW zijn ook via de editor bereikbaar. LB/RB wisselen frames, Start
+  speelt de animatie af, LT/RT wijzigen de penseelgrootte, de rechter stick verschuift
+  het canvas, R3 zoomt en View/Back wist een hitbox.
+  Namen en waarden voer je in met het
+  schermtoetsenbord. Bestanden kies je met de ingebouwde bestandsbrowser.
+
+  Volledig scherm kun je met de controller aanzetten via INSTELLINGEN, het pauzemenu tijdens
+  een gevecht of de knop rechtsboven in de editor. Wisselen tussen volledig scherm en venster
+  gebruikt een veiligere weergavemodus met terugvaloptie voor oudere videodrivers. Tijdens
+  een gevecht is B de derde aanval;
+  Start opent het pauzemenu.
+
   In het hoofdmenu staat TUTORIAL / HANDLEIDING. De zeven pagina's leggen de
   spelmodi, besturing, personage-editor, animaties, hitboxen, projectielen en
   opslaan/importeren/exporteren uit.
   Gebruik Export in de Bibliotheek om een compleet personage als .pfschar op te
   slaan. Met Personage importeren in het hoofdmenu laad je dat bestand later weer in.
+  Wanneer je een vechter opslaat, worden alle oude bestanden van diezelfde vechter
+  vervangen door de nieuwste versie (ook oude, niet meer gebruikte frames verdwijnen).
   De Import/Export-knoppen in de editor zijn alleen voor losse PNG-frames en
   horizontale spritestrips.
 
 PERSONAGES EN INSTELLINGEN
-  Je personages staan in data/characters. Maak regelmatig een back-up van die map.
-  Instellingen en toetsen worden opgeslagen in data/settings.json en
-  data/controls.json. Verwijder de map data niet bij een update.
+  Je personages, achtergronden, instellingen en controllerinstellingen worden
+  opgeslagen in de beschrijfbare Windows-gebruikersmap:
+  %LOCALAPPDATA%\PixelFighterStudio
+  (meestal C:\Users\<naam>\AppData\Local\PixelFighterStudio).
+  Maak regelmatig een back-up van de map characters. De opslag blijft behouden
+  wanneer je het spel bijwerkt of naar een andere map verplaatst.

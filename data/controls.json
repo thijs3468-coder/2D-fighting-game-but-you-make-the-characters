@@ -1,0 +1,24 @@
+[
+  {
+    "left": "a",
+    "right": "d",
+    "up": "w",
+    "down": "s",
+    "block": "r",
+    "move1": "f",
+    "move2": "g",
+    "move3": "h",
+    "swap": "t"
+  },
+  {
+    "left": "left",
+    "right": "right",
+    "up": "up",
+    "down": "down",
+    "block": "right shift",
+    "move1": ",",
+    "move2": ".",
+    "move3": "/",
+    "swap": "right ctrl"
+  }
+]

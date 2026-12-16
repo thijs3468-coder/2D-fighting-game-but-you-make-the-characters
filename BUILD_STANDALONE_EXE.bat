@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title Build PixelFighterStudio.exe
 
 rem Builds ONE self-contained PixelFighterStudio.exe (Python NOT needed to run it).
-rem Keep the "data" folder next to the .exe: characters, backgrounds and settings live there.
+rem Keep the bundled "data" folder next to the .exe for starter assets. Player saves live in %LOCALAPPDATA%\PixelFighterStudio.
 
 set "PY="
 where py >nul 2>nul && set "PY=py"

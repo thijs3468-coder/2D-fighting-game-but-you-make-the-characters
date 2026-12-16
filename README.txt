@@ -5,8 +5,18 @@ package instructions, and GitHub Actions setup.
 
 Players: download the PixelFighterStudio-Windows ZIP from the repository's latest
 successful GitHub Actions run (Artifacts) or from its GitHub Release. Extract it and
-double-click PixelFighterStudio.exe. The player package includes the executable and
-data folder; Python and separate library downloads are not needed.
+double-click run_game.bat (or PixelFighterStudio.exe). The player package includes the
+executable and data folder; Python and separate library downloads are not needed.
 
-Developers: DEV_RUN_GAME.bat runs from source and needs Python 3.10+ plus requirements.txt.
+Developers: run_game.bat also starts main.py from source when Python and the packages
+in requirements.txt are already installed. DEV_RUN_GAME.bat is the developer launcher.
 BUILD_STANDALONE_EXE.bat builds a standalone Windows executable on Windows.
+
+CONTROLLER-ONLY USE
+The controller can navigate every menu and editor control. On-screen text entry and
+the in-game file browser handle fighter names, values, imports and exports. A physical
+mouse or keyboard is optional. Controller input is polled through both SDL and raw
+Windows joystick/HID paths, and menu focus has a sequential fallback for unusual layouts.
+Fullscreen switching uses a safer fixed-size window mode with a graphics-driver fallback.
+Saving a fighter
+replaces its complete old folder, including obsolete animation frame images.

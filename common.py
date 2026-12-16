@@ -1,23 +1,54 @@
-import os, sys, json, shutil
+import os, sys, json, shutil, tempfile, uuid, stat
 import pygame as pg
-try:
-    import tkinter as tk
-    from tkinter import filedialog, simpledialog, messagebox, colorchooser
-except ImportError:  # dialogs unavailable (e.g. headless tests); the game itself still runs
-    tk = filedialog = simpledialog = messagebox = colorchooser = None
 from i18n import T, all_forms, set_lang
+from storage import user_data_directory, migrate_packaged_data
 
-# When frozen into an .exe, keep the data folder next to the .exe (not in the temp unpack dir).
+# ROOT is the read-only-friendly resource location (source folder or EXE folder).
+# All player data is stored in a writable per-user application-data directory.
 if getattr(sys, "frozen", False):
     ROOT = os.path.dirname(sys.executable)
 else:
     ROOT = os.path.dirname(os.path.abspath(__file__))
-CHARS = os.path.join(ROOT, "data", "characters")
-BGS = os.path.join(ROOT, "data", "backgrounds")
-SETTINGS_FILE = os.path.join(ROOT, "data", "settings.json")
+DATA_DIR = user_data_directory(resource_root=ROOT)
+CHARS = os.path.join(DATA_DIR, "characters")
+BGS = os.path.join(DATA_DIR, "backgrounds")
+SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
+CONTROLS_FILE = os.path.join(DATA_DIR, "controls.json")
 os.makedirs(CHARS, exist_ok=True)
 os.makedirs(BGS, exist_ok=True)
+# Preserve characters/settings from earlier portable builds on first launch.
+DATA_MIGRATION_ERRORS = migrate_packaged_data(os.path.join(ROOT, "data"), DATA_DIR)
 W, H = 1280, 720
+
+
+def set_display_mode(fullscreen=False):
+    """Switch safely between a fixed-size window and fullscreen.
+
+    Do not combine SCALED and RESIZABLE: that combination has caused display
+    recreation crashes on some Windows SDL/video-driver combinations. The game
+    keeps a 1280x720 logical canvas; SCALED handles desktop-size fullscreen.
+    A plain-display fallback is retained for older/incompatible video drivers.
+    """
+    flags = pg.SCALED | (pg.FULLSCREEN if fullscreen else 0)
+    try:
+        screen = pg.display.set_mode((W, H), flags)
+    except pg.error:
+        # Some graphics drivers do not support SDL's logical-size scaling.
+        fallback = pg.FULLSCREEN if fullscreen else 0
+        screen = pg.display.set_mode((W, H), fallback)
+    try:
+        pg.display.set_caption("Pixel Fighter Studio")
+    except pg.error:
+        pass
+    return screen
+
+
+def is_fullscreen():
+    """Return the active display state without relying on possibly stale settings."""
+    surface = pg.display.get_surface()
+    return bool(surface and (surface.get_flags() & pg.FULLSCREEN))
+
+
 MOVES = ["move1", "move2", "move3"]
 ANIMS = ["idle", "walk", "jump", "crouch", "block", "hurt", "ko", "win"] + MOVES + ["proj1", "proj2", "proj3"]
 
@@ -54,18 +85,6 @@ def save_settings(s):
         pass
 
 
-def ask(fn, *a, **k):
-    if tk is None:
-        return None
-    root = tk.Tk()
-    root.withdraw()
-    root.attributes("-topmost", True)
-    try:
-        return fn(*a, parent=root, **k)
-    finally:
-        root.destroy()
-        pg.event.clear()
-
 
 def blank(w, h):
     s = pg.Surface((w, h), pg.SRCALPHA)
@@ -92,26 +111,94 @@ def safe(name):
 
 def list_chars():
     return sorted(d for d in os.listdir(CHARS)
-                  if not d.endswith((".tmp", ".bak")) and os.path.isfile(os.path.join(CHARS, d, "char.json")))
+                  if not d.startswith(".") and not d.endswith((".tmp", ".bak"))
+                  and os.path.isfile(os.path.join(CHARS, d, "char.json")))
+
+
+def _remove_tree_with_write_permissions(path):
+    """Remove a saved folder even when copied files carry read-only flags."""
+    if not os.path.exists(path):
+        return
+
+    def handle_error(function, target, exc_info):
+        try:
+            os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+            function(target)
+        except OSError:
+            raise exc_info[1]
+
+    shutil.rmtree(path, onerror=handle_error)
 
 
 def save_char(c):
-    final = os.path.join(CHARS, safe(c["name"]))
-    tmp, bak = final + ".tmp", final + ".bak"
-    shutil.rmtree(tmp, ignore_errors=True)
-    os.makedirs(tmp)
-    meta = {k: v for k, v in c.items() if k != "anims"}
-    meta["anims"] = {}
-    for key, a in c["anims"].items():
-        for i, f in enumerate(a["frames"]):
-            pg.image.save(f, os.path.join(tmp, f"{key}_{i}.png"))
-        meta["anims"][key] = {**a, "frames": len(a["frames"])}
-    with open(os.path.join(tmp, "char.json"), "w", encoding="utf-8") as fh:
-        json.dump(meta, fh, indent=1)
-    if os.path.exists(final):
-        shutil.rmtree(bak, ignore_errors=True)
-        os.rename(final, bak)  # previous version stays as a backup
-    os.rename(tmp, final)
+    """Save a fighter in user-writable storage, replacing its complete old folder.
+
+    The new fighter is built in a unique sibling temporary folder. The previous
+    folder is renamed to a unique backup only once the new files are complete.
+    This avoids writing beside a protected EXE and avoids stale frame files.
+    """
+    name = safe(c["name"])
+    final = os.path.join(CHARS, name)
+    tmp = None
+    backup = None
+
+    try:
+        os.makedirs(CHARS, exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix=f".{name}.tmp-", dir=CHARS)
+        meta = {k: v for k, v in c.items() if k != "anims"}
+        meta["name"] = name
+        meta["anims"] = {}
+        for key, anim in c["anims"].items():
+            frames = anim.get("frames", [])
+            if not frames:
+                raise ValueError(f"Animation '{key}' must contain at least one frame.")
+            for i, frame in enumerate(frames):
+                pg.image.save(frame, os.path.join(tmp, f"{key}_{i}.png"))
+            meta["anims"][key] = {**anim, "frames": len(frames)}
+
+        with open(os.path.join(tmp, "char.json"), "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=1)
+
+        if os.path.exists(final):
+            if not os.path.isdir(final):
+                raise OSError(f"The fighter save path exists but is not a folder: {final}")
+            backup = os.path.join(CHARS, f".{name}.backup-{uuid.uuid4().hex}")
+            os.replace(final, backup)
+
+        try:
+            os.replace(tmp, final)
+            tmp = None
+        except Exception:
+            # Restore the previous save if installing the new folder fails.
+            if backup and os.path.isdir(backup) and not os.path.exists(final):
+                os.replace(backup, final)
+                backup = None
+            raise
+
+        # The new save is already committed. A failed cleanup must not report a
+        # failed save or remove the newly written fighter. Old backups are hidden
+        # from the character library and can be cleaned on a later save.
+        if backup and os.path.isdir(backup):
+            try:
+                _remove_tree_with_write_permissions(backup)
+            except OSError:
+                pass
+            backup = None
+
+    except PermissionError as exc:
+        save_location = CHARS
+        raise PermissionError(
+            f"Windows denied access while saving '{name}'.\n\n"
+            f"The game now saves fighters in your user folder: {save_location}\n\n"
+            f"Close any File Explorer window or program that may be locking this fighter, "
+            f"then try again. Windows details: {exc}"
+        ) from exc
+    finally:
+        if tmp and os.path.isdir(tmp):
+            try:
+                _remove_tree_with_write_permissions(tmp)
+            except OSError:
+                pass
 
 
 def load_char(folder):
@@ -131,9 +218,9 @@ class UI:
 
     def __init__(self, screen):
         self.screen = screen
-        self.font = pg.font.SysFont("consolas", 15, bold=True)
-        self.mid = pg.font.SysFont("consolas", 24, bold=True)
-        self.big = pg.font.SysFont("consolas", 44, bold=True)
+        self.font = pg.font.SysFont("segoeui", 16, bold=True)
+        self.mid = pg.font.SysFont("segoeui", 23, bold=True)
+        self.big = pg.font.SysFont("segoeui", 42, bold=True)
         self.widgets = []
         self.focus = 0
         self.focus_visible = True
@@ -158,12 +245,14 @@ class UI:
         r = pg.Rect(rect)
         self.add(r, fn)
         focused = self.focus_visible and self.focus == len(self.widgets) - 1
-        col = (190, 80, 60) if active else (80, 80, 120) if (self._hover(r) or focused) else (52, 52, 78)
-        pg.draw.rect(self.screen, col, r)
-        pg.draw.rect(self.screen, (150, 150, 200), r, 2)
+        hovered = self._hover(r)
+        col = (149, 73, 66) if active else (61, 86, 122) if (hovered or focused) else (39, 48, 69)
+        pg.draw.rect(self.screen, col, r, border_radius=9)
+        pg.draw.rect(self.screen, (105, 127, 164) if (hovered or focused) else (66, 79, 108),
+                     r, 2, border_radius=9)
         self.text(label, r.center, center=True, mid=mid)
         if focused:
-            pg.draw.rect(self.screen, (255, 220, 60), r.inflate(8, 8), 3)
+            pg.draw.rect(self.screen, (255, 215, 112), r.inflate(7, 7), 2, border_radius=12)
 
     def selector(self, rect, label, left, right, mid=True, ok=None):
         """A row with < value >. Left/right (stick, D-pad, arrows) changes the value;
@@ -171,13 +260,15 @@ class UI:
         r = pg.Rect(rect)
         self.add(r, ok or right, left, right)
         focused = self.focus_visible and self.focus == len(self.widgets) - 1
-        pg.draw.rect(self.screen, (80, 80, 120) if (self._hover(r) or focused) else (52, 52, 78), r)
-        pg.draw.rect(self.screen, (150, 150, 200), r, 2)
+        pg.draw.rect(self.screen, (48, 67, 96) if (self._hover(r) or focused) else (34, 42, 62),
+                     r, border_radius=9)
+        pg.draw.rect(self.screen, (105, 127, 164) if (self._hover(r) or focused) else (66, 79, 108),
+                     r, 2, border_radius=9)
         self.text(label, r.center, center=True, mid=mid)
         self.text("<", (r.x + 18, r.centery), (255, 220, 60), center=True, mid=True)
         self.text(">", (r.right - 18, r.centery), (255, 220, 60), center=True, mid=True)
         if focused:
-            pg.draw.rect(self.screen, (255, 220, 60), r.inflate(8, 8), 3)
+            pg.draw.rect(self.screen, (255, 215, 112), r.inflate(7, 7), 2, border_radius=12)
 
     # -- input
     def click(self, pos):
@@ -205,6 +296,12 @@ class UI:
             return False
         self.focus_visible = True
         self.focus = min(self.focus, len(self.widgets) - 1)
+        if action == "next":
+            self.focus = (self.focus + 1) % len(self.widgets)
+            return True
+        if action == "previous":
+            self.focus = (self.focus - 1) % len(self.widgets)
+            return True
         w = self.widgets[self.focus]
         if action in ("ok", "start"):
             if w["fn"]:
@@ -234,6 +331,12 @@ class UI:
                 if wrap > far_score:
                     far, far_score = i, wrap
         pick = best if best is not None else far
-        if pick is not None:
+        if pick is None:
+            # Keep every control reachable, including vertical-only menus when
+            # the user nudges left/right or irregular layouts with no neighbor.
+            step = 1 if action in ("down", "right") else -1
+            pick = (self.focus + step) % len(self.widgets)
+        if pick is not None and pick != self.focus:
             self.focus = pick
-        return pick is not None
+            return True
+        return False
