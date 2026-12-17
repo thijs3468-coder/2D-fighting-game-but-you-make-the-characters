@@ -82,9 +82,9 @@ Every menu, dialog and file-browser control can be reached with the D-pad or eit
 
 To transfer a complete fighter, use **Export** on its Library row to create a `.pfschar` file. On another copy of the game, choose **Import Character** from the main menu. The editor's own Import/Export buttons are for individual animation-frame images and sprite strips, not complete character files.
 
-Characters, backgrounds, settings and controller bindings are stored in a writable per-user folder. On Windows this is `%LOCALAPPDATA%\PixelFighterStudio` (usually `C:\Users\<you>\AppData\Local\PixelFighterStudio`). This means the game can save fighters even when it is extracted under `Program Files` or another protected folder. On first launch, bundled characters and backgrounds—and any existing portable saves beside the game—are copied into this user folder without overwriting existing files.
+Fighters, backgrounds, settings and controller bindings are stored together in the game's `data` folder. New fighters are saved in `data/characters`, next to the included sample fighters. On Windows, when the game folder is writable, this is the `data\characters` folder beside `PixelFighterStudio.exe` (or beside `main.py` in the source project). If the game is launched from a protected location such as `Program Files`, the game uses `%LOCALAPPDATA%\PixelFighterStudio\data\characters` instead, keeping the same `data/characters` layout without an Access denied error.
 
-Saving a fighter replaces that fighter's complete folder, including its old frames and metadata, so removed or renamed animation frames do not remain. Back up `%LOCALAPPDATA%\PixelFighterStudio\characters` to keep custom fighters safe. Updating or moving the game does not remove these saves.
+The first launch after this update copies any old saves from `%LOCALAPPDATA%\PixelFighterStudio\characters` into the game's `data/characters` folder. Existing saved fighters take priority over bundled sample fighters with the same name. Saving a fighter replaces that fighter's complete folder, including old frames and metadata, so removed or renamed animation frames do not remain. Back up `data/characters` to keep custom fighters safe.
 
 ## Repository layout
 
@@ -92,7 +92,7 @@ Saving a fighter replaces that fighter's complete folder, including its old fram
 .github/workflows/build-windows.yml   # builds the Windows player ZIP
 main.py                               # game entry point
 common.py, fight.py, editor.py        # game and editor systems
-storage.py                            # writable Windows user-data and save migration
+storage.py                            # portable data-folder selection and save migration
 gamepad_dialogs.py                    # controller-operated keyboard and file browser
 ai.py, inputs.py, i18n.py              # CPU, controls and translations
 data/characters/                       # included sample fighters

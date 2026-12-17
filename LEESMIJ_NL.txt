@@ -58,9 +58,11 @@ IN HET SPEL
   horizontale spritestrips.
 
 PERSONAGES EN INSTELLINGEN
-  Je personages, achtergronden, instellingen en controllerinstellingen worden
-  opgeslagen in de beschrijfbare Windows-gebruikersmap:
-  %LOCALAPPDATA%\PixelFighterStudio
-  (meestal C:\Users\<naam>\AppData\Local\PixelFighterStudio).
-  Maak regelmatig een back-up van de map characters. De opslag blijft behouden
-  wanneer je het spel bijwerkt of naar een andere map verplaatst.
+  Nieuwe vechters worden opgeslagen in data\characters, naast de meegeleverde
+  voorbeeldvechters. Achtergronden, instellingen en controllerinstellingen staan
+  ook in de map data.
+  Als de gamemap door Windows is beveiligd (bijvoorbeeld onder Program Files),
+  gebruikt het spel %LOCALAPPDATA%\PixelFighterStudio\data\characters. De mapstructuur
+  blijft dus data\characters.
+  Oude vechters uit eerdere versies worden bij de eerste start naar de nieuwe map
+  gekopieerd. Maak regelmatig een back-up van data\characters.

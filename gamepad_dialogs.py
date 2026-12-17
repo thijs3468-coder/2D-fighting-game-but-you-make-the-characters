@@ -7,7 +7,7 @@ an in-game file browser. A mouse remains optional, but is never required.
 import os
 import string
 
-from common import UI, W, H, ROOT, pg, T
+from common import UI, W, H, ROOT, pg, T, PALETTE
 
 _PENDING = object()
 
@@ -176,6 +176,68 @@ class GamepadDialogs:
             ui.button((350, 600, 220, 50), T("pad.cancel"), lambda: state.update(result=None), mid=True)
             ui.button((710, 600, 220, 50), T("pad.done"), lambda: state.update(result=value[0]), True, mid=True)
         return self._loop(title, T("pad.type"), draw, key_handler=handle_key)
+
+
+    def color_picker(self, title, initial, palette=None):
+        """Show the character-maker palette with a large live colour preview.
+
+        Every swatch is a normal focusable UI widget, so the picker works with
+        controller navigation as well as a mouse. The chosen value is returned
+        only after the player presses Done; Back/Escape leaves it unchanged.
+        """
+        colors = list(palette or PALETTE)
+        selected = [pg.Color(initial)]
+
+        def pick(value):
+            selected[0] = pg.Color(value)
+
+        def choose_custom():
+            current_hex = f"{selected[0].r:02x}{selected[0].g:02x}{selected[0].b:02x}"
+            value = self.text_input(T("pad.custom_color"), T("pad.custom_color_help"),
+                                    current_hex, 6)
+            if value and len(value) == 6:
+                try:
+                    selected[0] = pg.Color("#" + value)
+                except ValueError:
+                    self.message(T("dlg.error"), T("pad.invalid_color"))
+
+        def draw(ui, state):
+            ui.text(T("pad.color_hint"), (W // 2, 184),
+                    (205, 218, 237), center=True, mid=True)
+
+            # Palette swatches match the 16 colours shown in the character editor.
+            cols, sw, sh, gap = 4, 142, 65, 16
+            x0, y0 = 155, 232
+            for index, value in enumerate(colors):
+                row, col = divmod(index, cols)
+                rect = pg.Rect(x0 + col * (sw + gap), y0 + row * (sh + 16), sw, sh)
+                widget_index = len(ui.widgets)
+                ui.add(rect, lambda c=value: pick(c))
+                pg.draw.rect(self.screen, value, rect, border_radius=8)
+                is_selected = pg.Color(value) == selected[0]
+                border = (255, 215, 112) if is_selected else (110, 128, 160)
+                pg.draw.rect(self.screen, border, rect, 3 if is_selected else 1, border_radius=8)
+                if ui.focus_visible and ui.focus == widget_index:
+                    pg.draw.rect(self.screen, (255, 255, 255), rect.inflate(8, 8), 2, border_radius=10)
+                # Print the hex value beneath the chip so similar colours are easy to tell apart.
+                ui.text(value.upper(), (rect.centerx, rect.bottom + 5),
+                        (220, 228, 240), center=True)
+
+            preview = pg.Rect(825, 254, 270, 190)
+            pg.draw.rect(self.screen, (10, 14, 24), preview.inflate(18, 18), border_radius=14)
+            pg.draw.rect(self.screen, selected[0], preview, border_radius=10)
+            pg.draw.rect(self.screen, (215, 224, 240), preview, 2, border_radius=10)
+            hex_value = "#{:02X}{:02X}{:02X}".format(selected[0].r, selected[0].g, selected[0].b)
+            ui.text(T("pad.color_selected"), (960, 482),
+                    (200, 213, 233), center=True, mid=True)
+            ui.text(hex_value, (960, 518), (255, 220, 125), center=True, mid=True)
+            ui.button((825, 550, 270, 42), T("pad.color_custom"), choose_custom, mid=True)
+            ui.button((340, 620, 220, 48), T("pad.color_cancel"),
+                      lambda: state.update(result=None), mid=True)
+            ui.button((710, 620, 220, 48), T("pad.color_done"),
+                      lambda: state.update(result=selected[0].copy()), True, mid=True)
+
+        return self._loop(title, T("pad.color_picker_subtitle"), draw)
 
     def number(self, title, prompt, initial, minimum, maximum):
         text = self.text_input(title, f"{prompt}  ({minimum} to {maximum})", str(initial), 12, "number")

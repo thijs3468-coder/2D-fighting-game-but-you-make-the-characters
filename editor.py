@@ -1,8 +1,6 @@
 from common import *
 
 TOOLS = ["pencil", "eraser", "bucket", "picker", "line", "rect", "ellipse", "hitbox"]
-PALETTE = ["#000000", "#ffffff", "#7f7f7f", "#c3c3c3", "#880015", "#ed1c24", "#ff7f27", "#fff200",
-           "#22b14c", "#b5e61d", "#00a2e8", "#3f48cc", "#a349a4", "#ffaec9", "#b97a57", "#efe4b0"]
 AREA = pg.Rect(160, 50, 860, 540)
 
 
@@ -124,14 +122,9 @@ class Editor:
     def pick_color(self):
         if not self.dialogs:
             return
-        value = self.dialogs.text_input(T("pad.custom_color"), T("pad.custom_color_help"),
-                                        f"{self.color.r:02x}{self.color.g:02x}{self.color.b:02x}", 6)
-        if value:
-            try:
-                color = pg.Color("#" + value)
-                self.color = color
-            except ValueError:
-                self.message = "Invalid HEX color. Use a value such as #ff8800."
+        color = self.dialogs.color_picker(T("pad.custom_color"), self.color, PALETTE)
+        if color is not None:
+            self.color = pg.Color(color)
 
     def replace_color(self):
         old = self.color

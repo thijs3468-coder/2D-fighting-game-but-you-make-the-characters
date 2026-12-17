@@ -20,3 +20,8 @@ Windows joystick/HID paths, and menu focus has a sequential fallback for unusual
 Fullscreen switching uses a safer fixed-size window mode with a graphics-driver fallback.
 Saving a fighter
 replaces its complete old folder, including obsolete animation frame images.
+
+FIGHTER SAVE LOCATION
+New fighters are stored in data\characters beside the sample fighters. If Windows
+protects the game folder, the game uses %LOCALAPPDATA%\PixelFighterStudio\data\characters.
+Old fighter saves are migrated from the previous version on first launch.

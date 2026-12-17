@@ -1,23 +1,40 @@
 import os, sys, json, shutil, tempfile, uuid, stat
 import pygame as pg
 from i18n import T, all_forms, set_lang
-from storage import user_data_directory, migrate_packaged_data
+from storage import (
+    user_data_directory, migrate_packaged_data,
+    game_data_directory, migrate_user_data_to_game_data,
+)
 
-# ROOT is the read-only-friendly resource location (source folder or EXE folder).
-# All player data is stored in a writable per-user application-data directory.
+# ROOT is the game folder (source folder or folder beside the standalone EXE).
+# Fighters live beside the bundled sample fighters in data/characters. If the
+# game is launched from a Windows-protected directory, use the same data/ layout
+# under the user's LocalAppData folder instead of failing with Access denied.
 if getattr(sys, "frozen", False):
     ROOT = os.path.dirname(sys.executable)
 else:
     ROOT = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = user_data_directory(resource_root=ROOT)
+LEGACY_USER_DATA_DIR = user_data_directory(resource_root=ROOT)
+PACKAGED_DATA_DIR = os.path.join(ROOT, "data")
+DATA_DIR = game_data_directory(ROOT, LEGACY_USER_DATA_DIR)
 CHARS = os.path.join(DATA_DIR, "characters")
 BGS = os.path.join(DATA_DIR, "backgrounds")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 CONTROLS_FILE = os.path.join(DATA_DIR, "controls.json")
 os.makedirs(CHARS, exist_ok=True)
 os.makedirs(BGS, exist_ok=True)
-# Preserve characters/settings from earlier portable builds on first launch.
-DATA_MIGRATION_ERRORS = migrate_packaged_data(os.path.join(ROOT, "data"), DATA_DIR)
+# If the game folder is protected, copy bundled starter data to the writable
+# fallback data/ folder. Then migrate old LocalAppData saves over the defaults.
+if os.path.abspath(DATA_DIR) != os.path.abspath(PACKAGED_DATA_DIR):
+    PACKAGED_MIGRATION_ERRORS = migrate_packaged_data(PACKAGED_DATA_DIR, DATA_DIR)
+else:
+    PACKAGED_MIGRATION_ERRORS = []
+LEGACY_MIGRATION_ERRORS = migrate_user_data_to_game_data(LEGACY_USER_DATA_DIR, DATA_DIR)
+DATA_MIGRATION_ERRORS = PACKAGED_MIGRATION_ERRORS + LEGACY_MIGRATION_ERRORS
+
+# Shared palette: the editor and the full-screen colour picker use identical colours.
+PALETTE = ["#000000", "#ffffff", "#7f7f7f", "#c3c3c3", "#880015", "#ed1c24", "#ff7f27", "#fff200",
+           "#22b14c", "#b5e61d", "#00a2e8", "#3f48cc", "#a349a4", "#ffaec9", "#b97a57", "#efe4b0"]
 W, H = 1280, 720
 
 
@@ -189,7 +206,7 @@ def save_char(c):
         save_location = CHARS
         raise PermissionError(
             f"Windows denied access while saving '{name}'.\n\n"
-            f"The game now saves fighters in your user folder: {save_location}\n\n"
+            f"The fighter library is: {save_location}\n\n"
             f"Close any File Explorer window or program that may be locking this fighter, "
             f"then try again. Windows details: {exc}"
         ) from exc

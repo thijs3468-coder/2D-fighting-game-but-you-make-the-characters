@@ -1,8 +1,8 @@
-"""Writable per-user storage helpers for Pixel Fighter Studio.
+"""Portable game-data folder selection and save migration for Pixel Fighter Studio.
 
-The game executable may be extracted to or installed in a Windows-protected
-folder. Writable saves therefore belong in the current user's application-data
-folder, never beside the executable by default.
+Normal portable installs keep fighters in ``<game>/data/characters`` beside the
+bundled sample fighters. A per-user ``data`` folder is used only when Windows
+protects the game installation directory.
 """
 from __future__ import annotations
 
@@ -132,6 +132,141 @@ def migrate_packaged_data(source_data: str, user_data: str) -> list[str]:
         try:
             with open(marker, "w", encoding="utf-8") as handle:
                 handle.write("Pixel Fighter Studio user-data migration complete.\n")
+        except OSError as exc:
+            errors.append(f"{marker}: {exc}")
+    return errors
+
+
+def _test_writable_directory(path: str) -> bool:
+    """Return True only when this process can create and remove files there."""
+    try:
+        os.makedirs(path, exist_ok=True)
+        fd, probe = tempfile.mkstemp(prefix=".pfs-write-test-", dir=path)
+        os.close(fd)
+        os.unlink(probe)
+        return True
+    except OSError:
+        return False
+
+
+def game_data_directory(resource_root: str, user_data_root: str) -> str:
+    """Prefer the portable ``<game>/data`` folder; fall back to ``<user>/data``.
+
+    This keeps fighters beside bundled characters for normal portable installs,
+    while still avoiding Windows access-denied errors when the game is launched
+    from a protected folder such as Program Files. Both locations use the same
+    ``data/characters`` layout.
+    """
+    preferred = os.path.abspath(os.path.join(resource_root, "data"))
+    if _test_writable_directory(preferred):
+        return preferred
+
+    fallback = os.path.abspath(os.path.join(user_data_root, "data"))
+    if _test_writable_directory(fallback):
+        return fallback
+
+    raise OSError(
+        "Pixel Fighter Studio cannot write to its character data folder.\n"
+        f"Tried: {preferred}\nAnd: {fallback}\n"
+        "Move/extract the game to a folder your Windows account can modify."
+    )
+
+
+def migrate_user_data_to_game_data(source_user_data: str, target_data: str) -> list[str]:
+    """Move legacy per-user saves into the game's ``data`` directory once.
+
+    Earlier builds stored ``characters`` and settings directly under
+    ``%LOCALAPPDATA%\\PixelFighterStudio``. New builds use ``data/characters``.
+    User versions replace bundled copies with the same fighter name, and the
+    whole fighter folder is copied through a staging directory so removed frames
+    do not survive the migration.
+    """
+    source_user_data = os.path.abspath(source_user_data)
+    target_data = os.path.abspath(target_data)
+    marker = os.path.join(target_data, ".legacy-user-data-migrated")
+    if os.path.isfile(marker):
+        return []
+    if source_user_data == target_data:
+        return []
+
+    errors: list[str] = []
+    os.makedirs(target_data, exist_ok=True)
+    source_chars = os.path.join(source_user_data, "characters")
+    target_chars = os.path.join(target_data, "characters")
+    if os.path.isdir(source_chars):
+        try:
+            os.makedirs(target_chars, exist_ok=True)
+            for name in os.listdir(source_chars):
+                src = os.path.join(source_chars, name)
+                if os.path.islink(src) or not os.path.isdir(src):
+                    continue
+                stage = tempfile.mkdtemp(prefix=".pfs-migrate-", dir=target_chars)
+                backup = None
+                try:
+                    shutil.rmtree(stage)
+                    shutil.copytree(
+                        src, stage,
+                        ignore=shutil.ignore_patterns(".DS_Store", "Thumbs.db"),
+                    )
+                    dst = os.path.join(target_chars, name)
+                    if os.path.exists(dst):
+                        backup = os.path.join(target_chars, f".{name}.migration-backup")
+                        if os.path.exists(backup):
+                            shutil.rmtree(backup, ignore_errors=True)
+                        os.replace(dst, backup)
+                    try:
+                        os.replace(stage, dst)
+                        stage = None
+                    except Exception:
+                        if backup and os.path.exists(backup) and not os.path.exists(dst):
+                            os.replace(backup, dst)
+                            backup = None
+                        raise
+                    if backup and os.path.isdir(backup):
+                        shutil.rmtree(backup, ignore_errors=True)
+                except OSError as exc:
+                    errors.append(f"{src}: {exc}")
+                finally:
+                    if stage and os.path.isdir(stage):
+                        shutil.rmtree(stage, ignore_errors=True)
+        except OSError as exc:
+            errors.append(f"{source_chars}: {exc}")
+
+    source_bgs = os.path.join(source_user_data, "backgrounds")
+    target_bgs = os.path.join(target_data, "backgrounds")
+    if os.path.isdir(source_bgs):
+        try:
+            os.makedirs(target_bgs, exist_ok=True)
+            for current, dirs, files in os.walk(source_bgs):
+                dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(current, d))]
+                relative = os.path.relpath(current, source_bgs)
+                out_dir = target_bgs if relative == "." else os.path.join(target_bgs, relative)
+                os.makedirs(out_dir, exist_ok=True)
+                for filename in files:
+                    src = os.path.join(current, filename)
+                    if os.path.islink(src):
+                        continue
+                    try:
+                        shutil.copyfile(src, os.path.join(out_dir, filename))
+                    except OSError as exc:
+                        errors.append(f"{src}: {exc}")
+        except OSError as exc:
+            errors.append(f"{source_bgs}: {exc}")
+
+    # Preserve the player's settings and controller bindings over packaged defaults.
+    for filename in ("settings.json", "controls.json"):
+        src = os.path.join(source_user_data, filename)
+        dst = os.path.join(target_data, filename)
+        if os.path.isfile(src) and not os.path.islink(src):
+            try:
+                shutil.copyfile(src, dst)
+            except OSError as exc:
+                errors.append(f"{src}: {exc}")
+
+    if not errors:
+        try:
+            with open(marker, "w", encoding="utf-8") as handle:
+                handle.write("Legacy Pixel Fighter Studio saves migrated into data/.\n")
         except OSError as exc:
             errors.append(f"{marker}: {exc}")
     return errors
